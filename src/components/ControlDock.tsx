@@ -2,17 +2,14 @@ import {
   ChevronDown,
   ChevronUp,
   Eye,
-  Grid3X3,
   Pause,
   Play,
   RotateCcw,
-  RotateCw,
   Ruler,
   SlidersHorizontal,
-  Video,
 } from 'lucide-react';
 import type { RobotPose } from '../data/robotSpec';
-import type { SimTelemetry } from './RobotViewport';
+import type { SimulationStatus } from './RobotViewport';
 
 interface ControlDockProps {
   collapsed: boolean;
@@ -21,25 +18,18 @@ interface ControlDockProps {
   onSelectPose: (pose: RobotPose) => void;
   explodePercent: number;
   onExplodeChange: (pct: number) => void;
-  showDimensions: boolean;
-  onToggleDimensions: () => void;
-  showGrid: boolean;
-  onToggleGrid: () => void;
-  micaWireframe: boolean;
-  onToggleMicaWireframe: () => void;
-  autoRotate: boolean;
-  onToggleAutoRotate: () => void;
+  showR01Box: boolean;
+  onToggleR01Box: () => void;
+  wireframeMode: boolean;
+  onToggleWireframeMode: () => void;
   // 180s Match Simulation controls
-  simMode: boolean;
-  simPlaying: boolean;
-  simSpeed: 0.5 | 1 | 2;
-  simTelemetry: SimTelemetry | null;
-  onToggleSimPlaying: () => void;
-  onChangeSimSpeed: (speed: 0.5 | 1 | 2) => void;
+  isSimulating180s: boolean;
+  simRunning: boolean;
+  simPlaybackRate: 0.5 | 1 | 2;
+  simStatus: SimulationStatus | null;
+  onToggleSimRunning: () => void;
+  onChangeSimPlaybackRate: (speed: 0.5 | 1 | 2) => void;
   onResetSim: () => void;
-  // Video recording
-  isRecording: boolean;
-  onToggleRecording: () => void;
 }
 
 const POSES: { id: RobotPose; label: string; sub: string }[] = [
@@ -56,23 +46,17 @@ export function ControlDock({
   onSelectPose,
   explodePercent,
   onExplodeChange,
-  showDimensions,
-  onToggleDimensions,
-  showGrid,
-  onToggleGrid,
-  micaWireframe,
-  onToggleMicaWireframe,
-  autoRotate,
-  onToggleAutoRotate,
-  simMode,
-  simPlaying,
-  simSpeed,
-  simTelemetry,
-  onToggleSimPlaying,
-  onChangeSimSpeed,
+  showR01Box,
+  onToggleR01Box,
+  wireframeMode,
+  onToggleWireframeMode,
+  isSimulating180s,
+  simRunning,
+  simPlaybackRate,
+  simStatus,
+  onToggleSimRunning,
+  onChangeSimPlaybackRate,
   onResetSim,
-  isRecording,
-  onToggleRecording,
 }: ControlDockProps) {
   if (collapsed) {
     return (
@@ -92,27 +76,27 @@ export function ControlDock({
 
   return (
     <div className="fixed bottom-4 left-1/2 z-30 w-[min(920px,calc(100vw-2rem))] -translate-x-1/2 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-lg">
-      {simMode ? (
+      {isSimulating180s ? (
         /* === 180-SECOND MATCH SIMULATION BAR === */
         <div className="space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={onToggleSimPlaying}
+                onClick={onToggleSimRunning}
                 className="flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
               >
-                {simPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-                {simPlaying ? 'Tạm dừng' : 'Chạy mô phỏng'}
+                {simRunning ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                {simRunning ? 'Tạm dừng' : 'Chạy mô phỏng'}
               </button>
               <div className="flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs">
                 {([0.5, 1, 2] as const).map((sp) => (
                   <button
                     key={sp}
                     type="button"
-                    onClick={() => onChangeSimSpeed(sp)}
+                    onClick={() => onChangeSimPlaybackRate(sp)}
                     className={`rounded-md px-2 py-1 font-mono text-[11px] font-semibold ${
-                      simSpeed === sp
+                      simPlaybackRate === sp
                         ? 'bg-white text-slate-900 shadow-xs'
                         : 'text-slate-500 hover:text-slate-800'
                     }`}
@@ -129,40 +113,24 @@ export function ControlDock({
                 <RotateCcw className="h-3.5 w-3.5" />
                 Chạy lại
               </button>
-              <button
-                type="button"
-                onClick={onToggleRecording}
-                className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${
-                  isRecording
-                    ? 'border-red-300 bg-red-600 text-white hover:bg-red-700'
-                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                <Video className="h-3.5 w-3.5" />
-                {isRecording ? 'Dừng ghi WebM' : 'Ghi video WebM'}
-              </button>
             </div>
 
             <div className="flex items-center gap-4 font-mono text-xs tabular-nums">
               <div>
                 <span className="text-slate-400">Thời gian </span>
                 <strong className="text-slate-900">
-                  {Math.floor(simTelemetry?.timeSec ?? 0)} / 180 s
+                  {Math.floor(simStatus?.timeSec ?? 0)} / 180 s
                 </strong>
               </div>
               <div>
-                <span className="text-slate-400">Điểm robot </span>
-                <strong className="text-emerald-700">{simTelemetry?.score ?? 0} / 110 đ</strong>
-              </div>
-              <div>
-                <span className="text-slate-400">Khay chờ </span>
+                <span className="text-slate-400">R01 dài </span>
                 <strong
                   className={
-                    simTelemetry?.beltStoppedByFullTray ? 'text-amber-700' : 'text-slate-900'
+                    simStatus && !simStatus.r01Pass ? 'text-red-600' : 'text-emerald-700'
                   }
                 >
-                  {simTelemetry?.trayCount ?? 0}/3
-                  {simTelemetry?.beltStoppedByFullTray ? ' (DỪNG M4)' : ''}
+                  {simStatus ? `${simStatus.r01LengthMm.toFixed(1)} mm` : '—'}
+                  {simStatus ? (simStatus.r01Pass ? ' · ĐẠT' : ' · VI PHẠM') : ''}
                 </strong>
               </div>
               <button
@@ -180,21 +148,20 @@ export function ControlDock({
           <div className="h-1.5 w-full overflow-hidden rounded bg-slate-100">
             <div
               className="h-full bg-slate-900 transition-all duration-150"
-              style={{ width: `${Math.min(100, ((simTelemetry?.timeSec ?? 0) / 180) * 100)}%` }}
+              style={{ width: `${Math.min(100, ((simStatus?.timeSec ?? 0) / 180) * 100)}%` }}
             />
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
             <div>
               <strong className="text-slate-900">
-                {simTelemetry?.phaseLabel ?? 'Thiết lập (0–10 s)'}:
+                {simStatus
+                  ? `Giai đoạn ${simStatus.stageNumber} · ${simStatus.stageTitle}`
+                  : 'Thiết lập'}
+                :
               </strong>{' '}
-              {simTelemetry?.activeStepLabel ?? 'Nhấn Chạy mô phỏng để xem đủ 7 khâu chạy 180 s.'}
-            </div>
-            <div className="font-mono text-[11px] tabular-nums text-slate-500">
-              Cờ: {simTelemetry?.flagPlanted ? '+20đ' : '0đ'} · R1:{simTelemetry?.r1Count ?? 0} ·
-              R2:{simTelemetry?.r2Count ?? 0} · R3:{simTelemetry?.r3Count ?? 0} · Chữa cháy:
-              {simTelemetry?.fireCount ?? 0}
+              {simStatus?.stageDetail ??
+                'Nhấn Chạy mô phỏng để xem đủ 7 khâu chạy 180 s.'}
             </div>
           </div>
         </div>
@@ -248,14 +215,14 @@ export function ControlDock({
             </span>
           </div>
 
-          {/* 4 Viewport Toggles + Record + Collapse */}
+          {/* 2 Viewport Toggles + Collapse (lưới luôn bật, không còn tự xoay trong viewport mới) */}
           <div className="flex items-center gap-1">
             <button
               type="button"
-              onClick={onToggleDimensions}
+              onClick={onToggleR01Box}
               title="Bật/tắt kích thước bao R01"
               className={`rounded-lg border p-1.5 transition-colors ${
-                showDimensions
+                showR01Box
                   ? 'border-slate-900 bg-slate-900 text-white'
                   : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
               }`}
@@ -264,51 +231,15 @@ export function ControlDock({
             </button>
             <button
               type="button"
-              onClick={onToggleGrid}
-              title="Bật/tắt lưới sàn 50 mm"
-              className={`rounded-lg border p-1.5 transition-colors ${
-                showGrid
-                  ? 'border-slate-900 bg-slate-900 text-white'
-                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-              }`}
-            >
-              <Grid3X3 className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={onToggleMicaWireframe}
+              onClick={onToggleWireframeMode}
               title="Chế độ khung dây Mica"
               className={`rounded-lg border p-1.5 transition-colors ${
-                micaWireframe
+                wireframeMode
                   ? 'border-slate-900 bg-slate-900 text-white'
                   : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
               }`}
             >
               <Eye className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={onToggleAutoRotate}
-              title="Tự xoay mô hình"
-              className={`rounded-lg border p-1.5 transition-colors ${
-                autoRotate
-                  ? 'border-slate-900 bg-slate-900 text-white'
-                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-              }`}
-            >
-              <RotateCw className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={onToggleRecording}
-              title={isRecording ? 'Dừng ghi WebM' : 'Ghi video WebM khung nhìn 3D'}
-              className={`rounded-lg border p-1.5 transition-colors ${
-                isRecording
-                  ? 'border-red-300 bg-red-600 text-white'
-                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-              }`}
-            >
-              <Video className="h-3.5 w-3.5" />
             </button>
             <button
               type="button"

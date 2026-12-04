@@ -1,5 +1,10 @@
 import { AlertTriangle, Download, MessageSquare, X } from 'lucide-react';
-import { LASER_PLATE_DRAWINGS, type RobotPartSpec } from '../data/robotSpec';
+import {
+  ASSEMBLY_STEPS,
+  BENCH_TEST_ROWS,
+  LASER_PLATE_DRAWINGS,
+  type RobotPartSpec,
+} from '../data/robotSpec';
 import { downloadTextFile, generatePlateDXF, generatePlateSVG } from '../utils/exporters';
 
 interface PartInspectorProps {
@@ -18,8 +23,22 @@ export function PartInspector({
   if (!part) return null;
 
   const laserDrawing = part.isLaserFlat
-    ? LASER_PLATE_DRAWINGS.find((p) => p.partId === part.id) ?? null
+    ? LASER_PLATE_DRAWINGS.find((p) => p.partCode === part.id) ?? null
     : null;
+
+  // Bước lắp ráp chứa mảnh này (AssemblyStep.parts); 0 = không thuộc bước nào.
+  const assemblyStep = ASSEMBLY_STEPS.findIndex((s) => s.parts.includes(part.id)) + 1;
+
+  // Các phép đo §4 chặn mảnh này, suy từ BENCH_TEST_ROWS (RobotPartSpec mới
+  // không còn trường blockingTests).
+  const blockingTests = BENCH_TEST_ROWS.filter((r) =>
+    r.blockedParts
+      .split(',')
+      .map((s) => s.trim().split(' ')[0])
+      .includes(part.id)
+  )
+    .map((r) => r.code)
+    .join(', ');
 
   return (
     <aside className="fixed right-4 top-16 z-30 w-86 max-w-[calc(100vw-2rem)] max-h-[calc(100vh-11rem)] overflow-y-auto rounded-xl border border-slate-200 bg-white p-4 shadow-lg">
@@ -28,7 +47,7 @@ export function PartInspector({
           <div className="flex items-center gap-2">
             <span
               className="inline-block h-2.5 w-2.5 shrink-0 rounded-sm border border-slate-300"
-              style={{ backgroundColor: part.colorSwatch }}
+              style={{ backgroundColor: part.color }}
             />
             <span className="font-mono text-xs font-bold text-slate-900">{part.code}</span>
             <span
@@ -38,10 +57,12 @@ export function PartInspector({
             >
               [{part.status}]
             </span>
-            <span className="text-[11px] text-slate-400">· Bước {part.assemblyStep}/12</span>
+            {assemblyStep > 0 && (
+              <span className="text-[11px] text-slate-400">· Bước {assemblyStep}/12</span>
+            )}
           </div>
           <h2 className="mt-1 text-sm font-bold text-slate-900 leading-snug">{part.name}</h2>
-          <p className="mt-0.5 text-[11px] text-slate-500">{part.shapeDesc}</p>
+          <p className="mt-0.5 text-[11px] text-slate-500">{part.shape}</p>
         </div>
         <button
           type="button"
@@ -53,10 +74,10 @@ export function PartInspector({
         </button>
       </div>
 
-      {part.parametricNote && (
+      {part.status === 'CHƯA ĐO' && part.note && (
         <div className="mt-2.5 flex items-start gap-1.5 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-[11px] leading-relaxed text-amber-900">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700" />
-          <span>{part.parametricNote}</span>
+          <span>{part.note}</span>
         </div>
       )}
 
@@ -84,11 +105,11 @@ export function PartInspector({
 
         <dt className="text-slate-500">Phép đo §4</dt>
         <dd className="font-mono text-[11px] font-semibold text-slate-700">
-          {part.blockingTests.join(', ')}
+          {blockingTests}
         </dd>
       </dl>
 
-      <p className="mt-3 text-xs leading-relaxed text-slate-600">{part.notes}</p>
+      <p className="mt-3 text-xs leading-relaxed text-slate-600">{part.note}</p>
 
       <div className="mt-4 flex flex-col gap-2">
         {laserDrawing && (
@@ -97,7 +118,7 @@ export function PartInspector({
               type="button"
               onClick={() =>
                 downloadTextFile(
-                  `${laserDrawing.code}.dxf`,
+                  `${laserDrawing.partCode}.dxf`,
                   generatePlateDXF(laserDrawing),
                   'application/dxf'
                 )
@@ -111,7 +132,7 @@ export function PartInspector({
               type="button"
               onClick={() =>
                 downloadTextFile(
-                  `${laserDrawing.code}.svg`,
+                  `${laserDrawing.partCode}.svg`,
                   generatePlateSVG(laserDrawing),
                   'image/svg+xml'
                 )

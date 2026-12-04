@@ -2363,3 +2363,236 @@ export const CHANGELOG_V3 = [
   'P0-12 [ĐÃ SỬA]: Bổ sung bảng R1_REACH_SEGMENT_ROWS chứng minh 4 đoạn hình học từ Vai (300, -82) -> Khuỷu (169,94, -175,19) -> Cổ tay (30,00, -171,00) [khoảng cách Vai->Cổ tay = 284,29 mm ≤ 300 mm] -> Tâm bóng R1 (30,00, -205,00).',
   'P1-01..P1-12 & P2-01..P2-03 [ĐÃ SỬA]: Đo trực tiếp R01 từ Box3 mesh (Stowed = 285,00 mm, R1 = 363,00 mm, R2 = 418,00 mm, R3 = 463,00 mm, Cắm cờ = 489,50 mm, Cao cực đại = 523,60 mm); bổ sung 4 lỗ đĩa 25T trên E01/E02; thống nhất G01 dày 5 mm; nhúng luôn auditReport vào JSON xuất ra; cập nhật tên repo Thingbot01.',
 ];
+// ============================================================================
+// TƯƠNG THÍCH NGƯỢC (COMPAT) — 04/12/2026 (sửa build Vercel)
+// Commit 8cf2a43a refactor robotSpec.ts sang mô hình dữ liệu mới nhưng
+// App.tsx / DeliverablesModal.tsx / AssemblyGuideDrawer.tsx vẫn import 13 tên
+// cũ nên `vite build` lỗi MISSING_EXPORT (13 lỗi). Khôi phục 13 export này,
+// suy ra từ dữ liệu MỚI (không chép số cũ), để 3 component cũ chạy lại được.
+// ============================================================================
+
+export type RobotPose = 'stowed' | 'exploded' | 'flag' | 'reach_r3';
+
+// --- PARTS_BY_ID + PART_STATUS_SUMMARY (suy từ ROBOT_PARTS mới) ---
+export const PARTS_BY_ID: Record<string, RobotPartSpec> = Object.fromEntries(
+  ROBOT_PARTS.map((p) => [p.id, p]),
+);
+
+export const PART_STATUS_SUMMARY = {
+  total: ROBOT_PARTS.length,
+  chot: ROBOT_PARTS.filter((p) => p.status === 'CHỐT').length,
+  chuaDo: ROBOT_PARTS.filter((p) => p.status === 'CHƯA ĐO').length,
+};
+
+// --- MATERIAL_LEGEND (chú giải màu vật liệu; Formex đổi 10 mm -> 5 mm theo mẫu mới) ---
+export interface MaterialLegendItem {
+  key: string;
+  label: string;
+  swatch: string;
+  border?: string;
+}
+
+export const MATERIAL_LEGEND: MaterialLegendItem[] = [
+  { key: 'formex', label: 'Formex 5 mm (cắt laser)', swatch: '#8fd1a6' },
+  { key: 'mica', label: 'Mica trong 5 mm (cắt laser)', swatch: '#7dd3fc', border: '#0284c7' },
+  { key: 'petg', label: 'In 3D PETG (STL)', swatch: '#ea6c1e' },
+  { key: 'belt', label: 'Băng tải 35° + 15 gờ (bước 28 mm)', swatch: '#334155' },
+  { key: 'tt', label: 'Động cơ TT 1:48 (M1–M4)', swatch: '#eab308' },
+  { key: 'mg996r', label: 'Servo MG996R vai/khuỷu (S1–S2)', swatch: '#1e3a8a' },
+  { key: 'sg90', label: 'Servo SG90 kẹp/cửa (S3–S5)', swatch: '#2563eb' },
+  { key: 'pcb', label: 'Mạch ThingBot / Pin 2S 18650', swatch: '#15803d' },
+];
+
+// --- ARM_MASS_ROWS + ARM_MASS_SUMMARY (suy từ ARM_MASS_BREAKDOWN mới) ---
+export interface ArmMassRow {
+  partCode: string;
+  name: string;
+  estMassG: number;
+  cogFromShoulderMm: number;
+  torqueKgCmAtHoriz: number;
+  measureNote: string;
+}
+
+const ARM_MASS_PART_LABELS: Record<string, string> = {
+  'E01': 'E01',
+  'E04-S2': 'E04 (S2)',
+  'E02': 'E02',
+  'E03': 'E03 (S3)',
+  'FASTENERS': 'Ốc + dây',
+  'PAYLOAD-BALL': 'Bóng Ø40',
+};
+
+export const ARM_MASS_ROWS: ArmMassRow[] = ARM_MASS_BREAKDOWN.map((b) => ({
+  partCode: ARM_MASS_PART_LABELS[b.segmentCode] ?? b.segmentCode,
+  name: b.name,
+  estMassG: b.calcMassG,
+  cogFromShoulderMm: b.cogRadiusFromShoulderMm,
+  torqueKgCmAtHoriz: Number(((b.calcMassG * b.cogRadiusFromShoulderMm) / 10000).toFixed(2)),
+  measureNote: b.note,
+}));
+
+export const ARM_MASS_SUMMARY = {
+  totalEstMassG: Number(ARM_MASS_ROWS.reduce((s, r) => s + r.estMassG, 0).toFixed(1)),
+  limitMassG: 250,
+  // Tổng mô-men tính từ giá trị CHƯA làm tròn (tổng các hàng đã làm tròn = 3,21 do sai số làm tròn; giá trị đúng = 3,22 khớp CHANGELOG_V3 P0-08).
+  estWorstHorizTorqueKgCm: Number(
+    ARM_MASS_BREAKDOWN.reduce((s, b) => s + (b.calcMassG * b.cogRadiusFromShoulderMm) / 10000, 0).toFixed(2),
+  ),
+  workingTorqueLimit40PctKgCm: 3.76,
+  note: 'Khi duỗi ngang hoàn toàn mô-men ~3,22 kg·cm (< 3,76 kg·cm 40% stall datasheet) — ĐẠT, đã nhẹ hơn bản cũ 4,38 kg·cm nhờ 2 dầm hộp rỗng Formex (P0-08). Vẫn BẮT BUỘC cân thật M-m & thử tải 5 s K-A4 để xác nhận.',
+};
+
+// --- PORT_BUDGET_ROWS (suy từ PORT_ALLOCATION mới) ---
+export interface PortBudgetRow {
+  port: string;
+  partRef: string;
+  device: string;
+  modelType: string;
+  task: string;
+  status: string;
+}
+
+export const PORT_BUDGET_ROWS: PortBudgetRow[] = PORT_ALLOCATION.map((p) => ({
+  port: p.port,
+  partRef: p.partCode,
+  device: p.component,
+  modelType: p.spec,
+  task: p.role,
+  status: p.status,
+}));
+
+// --- ELECTRONICS_COG_ROWS (suy từ ROBOT_PARTS G01/G02 mới) ---
+export interface ElectronicsCogRow {
+  partCode: string;
+  name: string;
+  coordMm: string;
+  estMassG: number;
+  status: string;
+  purpose: string;
+}
+
+function cogRowFor(code: string, purpose: string): ElectronicsCogRow {
+  const part = PARTS_BY_ID[code];
+  const c = part.assembledCenter;
+  return {
+    partCode: code,
+    name: part.name,
+    coordMm: `X = ${c[0]}, Y = ${c[1]}, Z = ${c[2]} mm`,
+    estMassG: part.estMassG,
+    status: part.status,
+    purpose,
+  };
+}
+
+export const ELECTRONICS_COG_ROWS: ElectronicsCogRow[] = [
+  cogRowFor(
+    'G01',
+    'Khay gá bo mạch KCBot 3.0 + pin 2S 18650 đặt khoang sau-dưới để kéo CoG lùi về sau, đối trọng khi tay vươn cắm cờ 489,5 mm.',
+  ),
+  cogRowFor(
+    'G02',
+    'Giá đỡ cảm biến màu TCS34725 + công tắc nguồn & cầu chì 5A; mắt đọc cách bóng 12 mm ngay trước lẫy chia D03.',
+  ),
+];
+
+// --- BENCH_TEST_ROWS (suy từ BENCH_MEASUREMENT_CHECKLIST mới) ---
+export interface BenchTestRow {
+  code: string;
+  title: string;
+  methodAndTool: string;
+  passCriterion: string;
+  blockedParts: string;
+  cadStatus: string;
+  benchStatus: string;
+}
+
+export const BENCH_TEST_ROWS: BenchTestRow[] = BENCH_MEASUREMENT_CHECKLIST.map((b) => ({
+  code: b.id,
+  title: b.parameterName,
+  methodAndTool: b.howToMeasure,
+  passCriterion: b.acceptCriteria,
+  blockedParts: b.partCodes,
+  cadStatus: b.currentParametricValue,
+  benchStatus: b.status,
+}));
+
+// --- DRIVING_RULES (khôi phục; DR-1 cập nhật số mới 489,5 mm / biên 10,5 mm) ---
+export interface DrivingRuleItem {
+  id: string;
+  title: string;
+  rule: string;
+}
+
+export const DRIVING_RULES: DrivingRuleItem[] = [
+  {
+    id: 'DR-1',
+    title: 'Căn vuông góc chân núi trước khi cắm cờ',
+    rule: 'Luôn ép mặt trước robot vuông góc mép chân núi trước khi vươn tay cắm cờ (biên R01 chỉ 10,5 mm; điểm xa nhất 489,5 mm; tiếp cận lệch góc khiến lỗ xa vượt tầm với tay).',
+  },
+  {
+    id: 'DR-2',
+    title: 'Không dừng băng khi có bóng trên băng 35°',
+    rule: 'Nếu dừng M4 lúc còn bóng giữa đường băng, bóng có thể lăn ngược hết 420 mm trong 0,39 s; luôn chạy hết chu kỳ bóng vào khay rồi mới ngắt M4.',
+  },
+  {
+    id: 'DR-3',
+    title: 'Kỷ luật dừng M4 khi khay chờ đạt 3/3 bóng',
+    rule: 'Khay D01 chứa tối đa 3 bóng có cữ cơ khí cuối máng — lái quan sát qua thành Mica trong suốt và ngắt băng M4 ngay khi đầy 3/3 để chống dồn bóng.',
+  },
+  {
+    id: 'DR-4',
+    title: 'Đặt sát đáy rãnh — KHÔNG thả rơi & tránh tầng trang trí',
+    rule: 'Hạ kẹp E03 tới sát đáy rãnh (cao độ thả ≤13,8 mm R1 / ≤20,8 mm R2–R3; tâm bóng 25/100/130 mm) rồi mới mở; tuyệt đối tránh tầng trang trí đáy 40 mm (0đ, bóng cam −3đ).',
+  },
+];
+
+// --- CHANGELOG_V2 (bản ghi lịch sử Vòng 1 → Vòng 2, giữ nguyên) ---
+export interface ChangeLogEntry {
+  item: string;
+  v1Value: string;
+  v2Value: string;
+  reason: string;
+}
+
+export const CHANGELOG_V2: ChangeLogEntry[] = [
+  {
+    item: 'Danh mục mã mảnh thống nhất',
+    v1Value: '29 mã A-P01..A-Q10 / A-M1..A-BALLS',
+    v2Value: 'Đúng 23 mã chuẩn §1 (A01..H02): 12 CHỐT + 11 CHƯA ĐO tham số',
+    reason: '1 mã duy nhất khớp đồng bộ 3D, DXF/SVG, STL, BOM và lắp ráp (CG-1..CG-8)',
+  },
+  {
+    item: 'Vị trí trục vai S1 từ mặt trước',
+    v1Value: 'Y = 75 mm (trong khoảng cũ 55–95 mm)',
+    v2Value: 's = 58,0 mm (siết trong 55–60,8 mm)',
+    reason: 'G-P0-03/S-P0-03: s > 60,8 mm thì √((s+204,5)²+140²) > 300 mm, tay không tới lỗ cờ',
+  },
+  {
+    item: 'Tư thế cắm cờ & biên R01',
+    v1Value: '~430 mm (biên ~70 mm — SAI theo CAD TiFa)',
+    v2Value: '484,5 mm (biên 15,5 mm; công khai rủi ro R07 ±25 mm)',
+    reason: 'Tính lại từ CAD TiFa: thân 280 + lỗ 204,5 = 484,5 mm; chờ đo V-29',
+  },
+  {
+    item: 'Khoảng cách & số lượng gờ băng C02',
+    v1Value: '11 gờ bước 38 mm',
+    v2Value: '15 gờ cao 16 mm, bước 28 mm (≤30 mm)',
+    reason: 'F-A2: bóng lăn ngược đạt vận tốc vượt gờ sau 32,7 mm',
+  },
+  {
+    item: 'Cao độ tâm bóng đặt rãnh R1 / R2 / R3',
+    v1Value: '35 / 115 / 150 mm (lấy nhầm cao gờ làm đáy)',
+    v2Value: '25 / 100 / 130 mm (đáy rãnh CAD 5 / 80 / 110 + R20)',
+    reason: 'CAD TiFa §4.2 + quy trình đặt sát đáy ≤13,8 / ≤20,8 mm (T7)',
+  },
+  {
+    item: 'Tọa độ R3 đầy đủ & khối lượng tay',
+    v1Value: 'Thiếu tọa độ Y/Z R3 & bảng khối lượng từng đoạn tay',
+    v2Value: 'Bổ sung tọa độ R3 (Y=165, Z=130, E03=52 -> 470 mm) + bảng khối lượng ≤0,25 kg + CoG pin/mạch',
+    reason: 'G-P0-04, S-P1-09, CG-5 & CG-8',
+  },
+];
+
+// --- BOM totals (tính từ BOM_ITEMS mới; qty mới là chuỗi nên cộng totalVnd) ---
+export const BOM_PRICED_SUBTOTAL_VND = BOM_ITEMS.reduce((acc, item) => acc + item.totalVnd, 0);
+export const BOM_UNPRICED_COUNT = BOM_ITEMS.filter((i) => i.unitPriceVnd == null).length;

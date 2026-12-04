@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Wrench, X } from 'lucide-react';
+import { CheckCircle2, ChevronLeft, ChevronRight, Wrench, X } from 'lucide-react';
 import { ASSEMBLY_STEPS, PARTS_BY_ID } from '../data/robotSpec';
 
 interface AssemblyGuideDrawerProps {
@@ -38,7 +38,7 @@ export function AssemblyGuideDrawer({
       <div className="border-b border-slate-200 bg-slate-50 px-4 py-3">
         <div className="flex items-center justify-between">
           <span className="font-mono text-xs font-semibold text-orange-700">
-            BƯỚC {current.step}/{ASSEMBLY_STEPS.length} · {current.stage}
+            BƯỚC {current.step}/{ASSEMBLY_STEPS.length}
           </span>
           <div className="flex items-center gap-1">
             <button
@@ -66,25 +66,18 @@ export function AssemblyGuideDrawer({
           <p className="flex items-start gap-1.5">
             <Wrench className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-500" />
             <span>
-              <strong className="text-slate-800">Ốc & dụng cụ:</strong> {current.fasteners} ·{' '}
-              {current.tool}
+              <strong className="text-slate-800">Ốc & dụng cụ:</strong> {current.fasteners}
             </span>
           </p>
           <p className="flex items-start gap-1.5">
             <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
             <span>
-              <strong className="text-slate-800">Kiểm tra:</strong> {current.check}
-            </span>
-          </p>
-          <p className="flex items-start gap-1.5 rounded bg-amber-50 p-1.5 text-[11px] text-amber-900">
-            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700" />
-            <span>
-              <strong>Lưu ý kẹt/đo:</strong> {current.jamWarning}
+              <strong className="text-slate-800">Kiểm tra:</strong> {current.checkRule}
             </span>
           </p>
         </div>
         <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-slate-200 pt-2">
-          {current.partIds.map((id) => {
+          {current.parts.map((id) => {
             const p = PARTS_BY_ID[id];
             return (
               <span
@@ -126,7 +119,7 @@ export function AssemblyGuideDrawer({
                   {s.title}
                 </p>
                 <p className="mt-0.5 font-mono text-[10px] text-slate-500">
-                  {s.stage} · {s.partIds.join(', ')}
+                  {s.parts.join(', ')}
                 </p>
               </div>
             </button>

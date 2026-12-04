@@ -60,7 +60,7 @@ export function EngineerAssistant({
                 name: contextPart.name,
                 material: contextPart.material,
                 dimensionsMm: contextPart.dimensionsMm,
-                notes: contextPart.notes,
+                note: contextPart.note,
               }
             : null,
         }),

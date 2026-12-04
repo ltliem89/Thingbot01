@@ -27,7 +27,7 @@ import {
   R01_AUDIT_ROWS,
   ROBOT_PARTS,
 } from '../data/robotSpec';
-import type { CollisionAndScaleReport } from '../three/buildRobot';
+import type { CollisionAuditReport } from '../three/buildRobot';
 import {
   downloadTextFile,
   generateAuditBundleJSON,
@@ -41,7 +41,7 @@ type ModalTab = 'parts23' | 'audit' | 'laser' | 'stl' | 'bom' | 'tests';
 interface DeliverablesModalProps {
   open: boolean;
   onClose: () => void;
-  auditReport: CollisionAndScaleReport | null;
+  auditReport: CollisionAuditReport | null;
   onExportSTL: (partId: string) => void;
   onFocusPart?: (partId: string) => void;
 }
@@ -57,13 +57,33 @@ export function DeliverablesModal({
 }: DeliverablesModalProps) {
   const [tab, setTab] = useState<ModalTab>('parts23');
   const [partFilter, setPartFilter] = useState<'ALL' | 'CHỐT' | 'CHƯA ĐO'>('ALL');
-  const [selectedPlateCode, setSelectedPlateCode] = useState<string>(LASER_PLATE_DRAWINGS[0].code);
+  const [selectedPlateCode, setSelectedPlateCode] = useState<string>(
+    LASER_PLATE_DRAWINGS[0].partCode
+  );
 
   const selectedPlate = useMemo(
     () =>
-      LASER_PLATE_DRAWINGS.find((p) => p.code === selectedPlateCode) ?? LASER_PLATE_DRAWINGS[0],
+      LASER_PLATE_DRAWINGS.find((p) => p.partCode === selectedPlateCode) ??
+      LASER_PLATE_DRAWINGS[0],
     [selectedPlateCode]
   );
+
+  // Trạng thái CHỐT/CHƯA ĐO của tấm laser tra từ ROBOT_PARTS theo mã mảnh
+  // (LaserPlateDrawingSpec mới không còn trường status).
+  const plateStatus = (partCode: string) =>
+    ROBOT_PARTS.find((p) => p.id === partCode)?.status ?? 'CHƯA ĐO';
+
+  // Các phép đo §4 chặn một mảnh, suy từ BENCH_TEST_ROWS (RobotPartSpec mới
+  // không còn trường blockingTests).
+  const blockingTestsFor = (partId: string) =>
+    BENCH_TEST_ROWS.filter((r) =>
+      r.blockedParts
+        .split(',')
+        .map((s) => s.trim().split(' ')[0])
+        .includes(partId)
+    )
+      .map((r) => r.code)
+      .join(', ');
 
   const svgDataUri = useMemo(() => {
     const svg = generatePlateSVG(selectedPlate);
@@ -113,7 +133,7 @@ export function DeliverablesModal({
               onClick={() =>
                 downloadTextFile(
                   'bot1-mau-a-vong2-ho-so-kiem-dinh.json',
-                  generateAuditBundleJSON(),
+                  generateAuditBundleJSON(auditReport),
                   'application/json'
                 )
               }
@@ -225,14 +245,14 @@ export function DeliverablesModal({
                         </td>
                         <td className="px-3 py-2">
                           <div className="font-semibold text-slate-900">{p.name}</div>
-                          <div className="text-[11px] text-slate-500">{p.shapeDesc}</div>
+                          <div className="text-[11px] text-slate-500">{p.shape}</div>
                         </td>
                         <td className="px-3 py-2 text-slate-700">{p.material}</td>
                         <td className="px-3 py-2 font-mono text-[11px] tabular-nums text-slate-800">
                           {p.dimensionsMm}
-                          {p.parametricNote && (
+                          {p.status === 'CHƯA ĐO' && p.note && (
                             <div className="mt-0.5 font-sans text-[11px] text-amber-800">
-                              {p.parametricNote}
+                              {p.note}
                             </div>
                           )}
                         </td>
@@ -246,7 +266,7 @@ export function DeliverablesModal({
                           </span>
                         </td>
                         <td className="px-3 py-2 font-mono text-[11px] text-slate-600">
-                          {p.blockingTests.join(', ')}
+                          {blockingTestsFor(p.id)}
                         </td>
                       </tr>
                     ))}
@@ -282,30 +302,34 @@ export function DeliverablesModal({
                         <tr key={row.poseId}>
                           <td className="px-3 py-2">
                             <div className="font-semibold text-slate-900">{row.poseName}</div>
-                            <div className="text-[11px] text-slate-500">Datum: {row.datum}</div>
-                            <div className="mt-0.5 text-[11px] text-slate-700">{row.note}</div>
+                            <div className="text-[11px] text-slate-500">
+                              S1 {row.s1Deg} · S2 {row.s2Deg}
+                            </div>
+                            <div className="mt-0.5 text-[11px] text-slate-700">
+                              {row.formulaNote}
+                            </div>
                           </td>
-                          <td className="px-3 py-2 font-mono tabular-nums">{row.widthX}</td>
+                          <td className="px-3 py-2 font-mono tabular-nums">{row.widthMm}</td>
                           <td className="px-3 py-2 font-mono tabular-nums font-semibold">
-                            {row.lengthY} mm
+                            {row.lengthMm} mm
                           </td>
                           <td className="px-3 py-2 font-mono tabular-nums">
-                            {row.worstCaseLenY} mm
+                            {row.worstCaseLengthMm} mm
                           </td>
-                          <td className="px-3 py-2 font-mono tabular-nums">{row.heightZ} mm</td>
+                          <td className="px-3 py-2 font-mono tabular-nums">{row.heightMm} mm</td>
                           <td
                             className={`px-3 py-2 font-mono tabular-nums font-bold ${
-                              row.status === 'CÓ ĐIỀU KIỆN' ? 'text-amber-700' : 'text-emerald-700'
+                              !row.pass ? 'text-amber-700' : 'text-emerald-700'
                             }`}
                           >
-                            +{row.marginMm} ({row.worstMarginMm})
+                            +{row.marginLengthMm} ({row.worstCaseMarginMm})
                           </td>
                           <td
                             className={`px-3 py-2 font-mono font-bold ${
-                              row.status === 'CÓ ĐIỀU KIỆN' ? 'text-amber-700' : 'text-emerald-700'
+                              !row.pass ? 'text-amber-700' : 'text-emerald-700'
                             }`}
                           >
-                            {row.status}
+                            {row.pass ? 'ĐẠT' : 'CÓ ĐIỀU KIỆN'}
                           </td>
                         </tr>
                       ))}
@@ -319,19 +343,25 @@ export function DeliverablesModal({
                 <section className="grid gap-4 md:grid-cols-3">
                   <div className="rounded-lg border border-slate-200 p-4">
                     <h3 className="text-xs font-bold text-slate-900">
-                      2a. Tỉ lệ thật ({auditReport.scaleRatio})
+                      2a. Tỉ lệ thật (
+                      {auditReport.scaleChecks.filter((c) => c.withinTolerance).length}/
+                      {auditReport.scaleChecks.length} mảnh đúng tỉ lệ)
                     </h3>
                     <div className="mt-2.5 space-y-2">
                       {auditReport.scaleChecks.map((item) => (
                         <div
-                          key={item.label}
+                          key={item.code}
                           className="flex items-center justify-between border-b border-slate-100 pb-1.5 text-xs last:border-0 last:pb-0"
                         >
-                          <span className="text-slate-700">{item.label}</span>
+                          <span className="text-slate-700">{item.code}</span>
                           <span className="font-mono tabular-nums font-semibold">
-                            {item.measuredUnits}/{item.expectedMm}{' '}
-                            <span className={item.pass ? 'text-emerald-700' : 'text-red-600'}>
-                              [{item.pass ? 'ĐẠT' : 'LỆCH'}]
+                            {item.specBboxMm.join('×')}/{item.actualBboxMm.join('×')}{' '}
+                            <span
+                              className={
+                                item.withinTolerance ? 'text-emerald-700' : 'text-red-600'
+                              }
+                            >
+                              [{item.withinTolerance ? 'ĐẠT' : 'LỆCH'}]
                             </span>
                           </span>
                         </div>
@@ -344,24 +374,27 @@ export function DeliverablesModal({
                       2b. Quét xuyên nhau 23 mảnh (0%–100%)
                     </h3>
                     <div className="mt-2.5 grid grid-cols-5 gap-1.5">
-                      {auditReport.levels.map((lvl) => (
+                      {auditReport.explodeLevels.map((lvl) => (
                         <div
-                          key={lvl.explodePct}
+                          key={lvl.explodePercent}
                           className={`rounded border p-1.5 text-center ${
-                            lvl.overlappingPairs === 0
+                            lvl.pass
                               ? 'border-emerald-200 bg-emerald-50/70'
                               : 'border-red-200 bg-red-50'
                           }`}
                         >
                           <div className="font-mono text-[10px] text-slate-600">
-                            {lvl.explodePct}%
+                            {lvl.explodePercent}%
                           </div>
                           <div
                             className={`font-mono text-xs font-bold tabular-nums ${
-                              lvl.overlappingPairs === 0 ? 'text-emerald-700' : 'text-red-700'
+                              lvl.pass ? 'text-emerald-700' : 'text-red-700'
                             }`}
                           >
-                            {lvl.overlappingPairs}
+                            {lvl.unintendedCollisions.length}
+                          </div>
+                          <div className="font-mono text-[10px] text-slate-500">
+                            {lvl.checkedPairs} cặp · {lvl.pass ? 'ĐẠT' : 'KẸT'}
                           </div>
                         </div>
                       ))}
@@ -373,17 +406,35 @@ export function DeliverablesModal({
                       2c. Quét quỹ đạo khuỷu tay (A-H5)
                     </h3>
                     <p className="mt-1 text-[11px] text-slate-600">
-                      Quét {auditReport.elbowSweep.samplesChecked} góc S1 (16°–122°) phía trên khay
-                      D01 & nắp A02:
+                      Quét {auditReport.transitionSweep.stepsCount} bước chuyển tư thế:
                     </p>
-                    <div className="mt-2 flex items-center justify-between font-mono text-xs">
-                      <span className="font-bold text-emerald-700">
-                        {auditReport.elbowSweep.collisions} va chạm [
-                        {auditReport.elbowSweep.pass ? 'ĐẠT' : 'KẸT'}]
-                      </span>
-                      <span className="tabular-nums text-slate-700">
-                        Khe min: +{auditReport.elbowSweep.minClearanceMm} mm
-                      </span>
+                    <div className="mt-2 space-y-1 font-mono text-xs">
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-600">Chiều dài max:</span>
+                        <span className="tabular-nums font-semibold">
+                          {auditReport.transitionSweep.maxLengthMm}/
+                          {auditReport.transitionSweep.limitLengthMm} mm
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-600">Chiều cao max:</span>
+                        <span className="tabular-nums font-semibold">
+                          {auditReport.transitionSweep.maxHeightMm}/
+                          {auditReport.transitionSweep.limitHeightMm} mm
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span
+                          className={`font-bold ${
+                            auditReport.transitionSweep.pass
+                              ? 'text-emerald-700'
+                              : 'text-red-700'
+                          }`}
+                        >
+                          {auditReport.transitionSweep.unintendedCollisions.length} va chạm [
+                          {auditReport.transitionSweep.pass ? 'ĐẠT' : 'KẸT'}]
+                        </span>
+                      </div>
                     </div>
                   </div>
                 </section>
@@ -558,12 +609,12 @@ export function DeliverablesModal({
                   12 bản vẽ tấm phẳng Formex & Mica (§3.1)
                 </div>
                 {LASER_PLATE_DRAWINGS.map((plate) => {
-                  const active = plate.code === selectedPlate.code;
+                  const active = plate.partCode === selectedPlate.partCode;
                   return (
                     <button
-                      key={plate.code}
+                      key={plate.partCode}
                       type="button"
-                      onClick={() => setSelectedPlateCode(plate.code)}
+                      onClick={() => setSelectedPlateCode(plate.partCode)}
                       className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left text-xs transition-colors ${
                         active
                           ? 'border-slate-900 bg-slate-900 text-white'
@@ -572,10 +623,10 @@ export function DeliverablesModal({
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 font-mono font-bold">
-                          <span>{plate.code}</span>
+                          <span>{plate.partCode}</span>
                           <span
                             className={`text-[10px] ${
-                              plate.status === 'CHƯA ĐO'
+                              plateStatus(plate.partCode) === 'CHƯA ĐO'
                                 ? active
                                   ? 'text-amber-300'
                                   : 'text-amber-700'
@@ -584,13 +635,13 @@ export function DeliverablesModal({
                                   : 'text-emerald-700'
                             }`}
                           >
-                            [{plate.status}]
+                            [{plateStatus(plate.partCode)}]
                           </span>
                         </div>
                         <div
                           className={`truncate text-[11px] ${active ? 'text-slate-200' : 'text-slate-500'}`}
                         >
-                          {plate.name}
+                          {plate.title}
                         </div>
                       </div>
                       <span
@@ -607,11 +658,12 @@ export function DeliverablesModal({
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3">
                   <div>
                     <h3 className="text-sm font-bold text-slate-900">
-                      {selectedPlate.code} [{selectedPlate.status}] — {selectedPlate.name}
+                      {selectedPlate.partCode} [{plateStatus(selectedPlate.partCode)}] —{' '}
+                      {selectedPlate.title}
                     </h3>
                     <p className="font-mono text-xs text-slate-600">
                       {selectedPlate.material} · {selectedPlate.widthMm} × {selectedPlate.heightMm}{' '}
-                      × {selectedPlate.thicknessMm} mm · Dung sai {selectedPlate.toleranceMm}
+                      × {selectedPlate.thicknessMm} mm · Dung sai ±0,5 mm
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
@@ -619,7 +671,7 @@ export function DeliverablesModal({
                       type="button"
                       onClick={() =>
                         downloadTextFile(
-                          `${selectedPlate.code}.dxf`,
+                          `${selectedPlate.partCode}.dxf`,
                           generatePlateDXF(selectedPlate),
                           'application/dxf'
                         )
@@ -633,7 +685,7 @@ export function DeliverablesModal({
                       type="button"
                       onClick={() =>
                         downloadTextFile(
-                          `${selectedPlate.code}.svg`,
+                          `${selectedPlate.partCode}.svg`,
                           generatePlateSVG(selectedPlate),
                           'image/svg+xml'
                         )
@@ -646,26 +698,26 @@ export function DeliverablesModal({
                   </div>
                 </div>
 
-                {selectedPlate.parametricWarning && (
+                {plateStatus(selectedPlate.partCode) === 'CHƯA ĐO' && (
                   <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
                     <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
-                    <span>{selectedPlate.parametricWarning}</span>
+                    <span>Mảnh CHƯA ĐO — chờ đo thật, CHƯA CẮT.</span>
                   </div>
                 )}
 
                 <div className="overflow-hidden rounded-lg border border-slate-200 bg-white p-3">
                   <img
                     src={svgDataUri}
-                    alt={`Bản vẽ cắt laser ${selectedPlate.code}`}
+                    alt={`Bản vẽ cắt laser ${selectedPlate.partCode}`}
                     className="mx-auto max-h-72 w-auto object-contain"
                   />
                 </div>
 
                 <div className="rounded-lg border border-slate-200 p-3">
                   <div className="text-xs font-semibold text-slate-800">
-                    Tọa độ lỗ M3 & lỗ trục ({selectedPlate.originNote})
+                    Tọa độ lỗ M3 & lỗ trục
                   </div>
-                  <p className="mt-1 text-xs text-slate-600">{selectedPlate.matingNote}</p>
+                  <p className="mt-1 text-xs text-slate-600">{selectedPlate.notes}</p>
                   <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-3">
                     {selectedPlate.holes.map((h) => (
                       <div
@@ -674,7 +726,7 @@ export function DeliverablesModal({
                       >
                         <span className="font-semibold text-slate-700">{h.label}</span>
                         <span className="text-slate-600">
-                          ({h.x}, {h.y}) Ø{h.diameter}
+                          ({h.x}, {h.y}) Ø{h.d}
                         </span>
                       </div>
                     ))}
@@ -715,7 +767,7 @@ export function DeliverablesModal({
                         <td className="px-3 py-2">
                           <div className="font-semibold text-slate-900">{part.name}</div>
                           <div className="text-[11px] text-slate-500">
-                            {part.stlPrintSpec ?? part.dimensionsMm}
+                            {part.dimensionsMm}
                           </div>
                         </td>
                         <td className="px-3 py-2 font-mono text-[11px] font-bold">
@@ -790,35 +842,25 @@ export function DeliverablesModal({
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {BOM_ITEMS.map((item) => (
-                      <tr key={item.code}>
+                      <tr key={`BOM-${String(item.stt).padStart(2, '0')}`}>
                         <td className="px-3 py-2 font-mono font-semibold text-slate-700">
-                          {item.code}
+                          {`BOM-${String(item.stt).padStart(2, '0')}`}
                         </td>
                         <td className="px-3 py-2 font-mono text-[11px] text-slate-600">
-                          {item.partRefs}
+                          {item.partCodes}
                         </td>
                         <td className="px-3 py-2">
-                          <div className="font-medium text-slate-900">{item.name}</div>
+                          <div className="font-medium text-slate-900">{item.item}</div>
                           <div className="text-[11px] text-slate-500">{item.spec}</div>
                         </td>
                         <td className="px-3 py-2 text-right font-mono tabular-nums">
-                          {item.qty} {item.unit}
+                          {item.qty}
                         </td>
                         <td className="px-3 py-2 text-right font-mono tabular-nums">
-                          {item.unitPriceVnd === null ? (
-                            <span className="font-sans font-semibold text-amber-700">
-                              chưa có giá
-                            </span>
-                          ) : (
-                            `${VND.format(item.unitPriceVnd)} đ`
-                          )}
+                          {`${VND.format(item.unitPriceVnd)} đ`}
                         </td>
                         <td className="px-3 py-2 text-right font-mono tabular-nums font-semibold">
-                          {item.unitPriceVnd === null ? (
-                            <span className="font-sans text-amber-700">chưa có giá</span>
-                          ) : (
-                            `${VND.format(item.qty * item.unitPriceVnd)} đ`
-                          )}
+                          {`${VND.format(item.totalVnd)} đ`}
                         </td>
                         <td className="px-3 py-2 text-[11px] text-slate-500">{item.source}</td>
                       </tr>

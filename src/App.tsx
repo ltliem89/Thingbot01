@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Bot,
   FileSpreadsheet,
@@ -7,36 +7,51 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import {
-  ASSEMBLY_STEPS,
   MATERIAL_LEGEND,
   PARTS_BY_ID,
+  type PartGroup,
   type RobotPartSpec,
   type RobotPose,
 } from './data/robotSpec';
 import {
   RobotViewport,
-  type RobotViewportHandle,
-  type SimTelemetry,
+  type ArmPosePreset,
+  type CameraPreset,
+  type SimulationStatus,
 } from './components/RobotViewport';
 import { ControlDock } from './components/ControlDock';
 import { PartInspector } from './components/PartInspector';
 import { AssemblyGuideDrawer } from './components/AssemblyGuideDrawer';
 import { EngineerAssistant } from './components/EngineerAssistant';
 import { DeliverablesModal } from './components/DeliverablesModal';
-import type { CollisionAndScaleReport } from './three/buildRobot';
-import { downloadTextFile } from './utils/exporters';
+import type { CollisionAuditReport, RobotBuildResult } from './three/buildRobot';
+import { downloadTextFile, exportObject3DToSTL } from './utils/exporters';
+
+// Tất cả 8 nhóm mảnh luôn hiển thị (viewport mới không có UI bật/tắt nhóm).
+const ALL_GROUPS_VISIBLE: Record<PartGroup, boolean> = {
+  A: true,
+  B: true,
+  C: true,
+  D: true,
+  E: true,
+  F: true,
+  G: true,
+  H: true,
+};
 
 export default function App() {
-  const viewportRef = useRef<RobotViewportHandle>(null);
+  // Kết quả build 3D (nhận qua onSceneReady) — dùng để xuất STL từng mảnh.
+  const buildResultRef = useRef<RobotBuildResult | null>(null);
 
   const [pose, setPose] = useState<RobotPose>('stowed');
   const [explodePercent, setExplodePercent] = useState(0);
-  const [showDimensions, setShowDimensions] = useState(false);
-  const [showGrid, setShowGrid] = useState(true);
-  const [micaWireframe, setMicaWireframe] = useState(false);
-  const [autoRotate, setAutoRotate] = useState(false);
+  const [showR01Box, setShowR01Box] = useState(false);
+  const [wireframeMode, setWireframeMode] = useState(false);
   const [dockCollapsed, setDockCollapsed] = useState(false);
-  const [resetSignal, setResetSignal] = useState(0);
+  const [cameraTrigger, setCameraTrigger] = useState<{ preset: CameraPreset; seq: number }>({
+    preset: 'iso',
+    seq: 0,
+  });
 
   const [selectedPartId, setSelectedPartId] = useState<string | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
@@ -44,29 +59,26 @@ export default function App() {
   const [engineerOpen, setEngineerOpen] = useState(false);
   const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
   const [deliverablesOpen, setDeliverablesOpen] = useState(false);
-  const [auditReport, setAuditReport] = useState<CollisionAndScaleReport | null>(null);
+  const [auditReport, setAuditReport] = useState<CollisionAuditReport | null>(null);
 
-  // 180s Match Simulation state
-  const [simMode, setSimMode] = useState(false);
-  const [simPlaying, setSimPlaying] = useState(false);
-  const [simSpeed, setSimSpeed] = useState<0.5 | 1 | 2>(1);
-  const [simResetSignal, setSimResetSignal] = useState(0);
-  const [simTelemetry, setSimTelemetry] = useState<SimTelemetry | null>(null);
-  const [isRecording, setIsRecording] = useState(false);
+  // 180s Match Simulation state — App tự chạy đồng hồ, viewport chỉ đọc simElapsedSec.
+  const [isSimulating180s, setIsSimulating180s] = useState(false);
+  const [simRunning, setSimRunning] = useState(false);
+  const [simPlaybackRate, setSimPlaybackRate] = useState<0.5 | 1 | 2>(1);
+  const [simElapsedSec, setSimElapsedSec] = useState(0);
+  const [simStatus, setSimStatus] = useState<SimulationStatus | null>(null);
 
   const selectedPart: RobotPartSpec | null = selectedPartId
     ? PARTS_BY_ID[selectedPartId] ?? null
     : null;
 
-  const highlightedPartIds = useMemo(() => {
-    if (!guideOpen) return null;
-    const step = ASSEMBLY_STEPS.find((s) => s.step === activeStep);
-    return step ? step.partIds : null;
-  }, [guideOpen, activeStep]);
+  // RobotPose cũ -> ArmPosePreset mới ('exploded' là chế độ tách rời, không phải tư thế).
+  const armPose: ArmPosePreset =
+    pose === 'flag' ? 'flag_plant_484' : pose === 'reach_r3' ? 'reach_r3' : 'stowed';
 
   const handleSelectPose = useCallback((nextPose: RobotPose) => {
-    setSimMode(false);
-    setSimPlaying(false);
+    setIsSimulating180s(false);
+    setSimRunning(false);
     setPose(nextPose);
     if (nextPose === 'exploded') {
       setExplodePercent(100);
@@ -85,31 +97,51 @@ export default function App() {
   }, []);
 
   const handleToggleSimMode = useCallback(() => {
-    setSimMode((prev) => {
-      const next = !prev;
-      if (next) {
-        setGuideOpen(false);
-        setSelectedPartId(null);
-        setExplodePercent(0);
-        setPose('stowed');
-        setSimPlaying(true);
-        setSimResetSignal((c) => c + 1);
-      } else {
-        setSimPlaying(false);
-      }
-      return next;
-    });
-  }, []);
+    if (isSimulating180s) {
+      setIsSimulating180s(false);
+      setSimRunning(false);
+    } else {
+      setGuideOpen(false);
+      setSelectedPartId(null);
+      setExplodePercent(0);
+      setPose('stowed');
+      setSimElapsedSec(0);
+      setSimRunning(true);
+      setIsSimulating180s(true);
+    }
+  }, [isSimulating180s]);
+
+  // Đồng hồ mô phỏng 180 s: App tự chạy, viewport đọc simElapsedSec qua prop.
+  useEffect(() => {
+    if (!isSimulating180s || !simRunning) return;
+    const id = window.setInterval(() => {
+      setSimElapsedSec((prev) => Math.min(180, prev + 0.1 * simPlaybackRate));
+    }, 100);
+    return () => window.clearInterval(id);
+  }, [isSimulating180s, simRunning, simPlaybackRate]);
+
+  // Dừng mô phỏng khi hết 180 s.
+  useEffect(() => {
+    if (simElapsedSec >= 180) setSimRunning(false);
+  }, [simElapsedSec]);
+
+  // Nhận scene + báo cáo kiểm toán từ viewport khi build xong.
+  const handleSceneReady = useCallback(
+    (buildResult: RobotBuildResult, report: CollisionAuditReport) => {
+      buildResultRef.current = buildResult;
+      setAuditReport(report);
+    },
+    []
+  );
 
   const handleOpenDeliverables = useCallback(() => {
-    const report = viewportRef.current?.getCollisionAndScaleReport() ?? null;
-    setAuditReport(report);
     setDeliverablesOpen(true);
   }, []);
 
   const handleExportSTL = useCallback((partId: string) => {
-    const stl = viewportRef.current?.exportPartSTL(partId);
-    if (!stl) return;
+    const group = buildResultRef.current?.partGroups.get(partId);
+    if (!group) return;
+    const stl = exportObject3DToSTL(group);
     const spec = PARTS_BY_ID[partId];
     downloadTextFile(`${spec?.code ?? partId}.stl`, stl, 'model/stl');
   }, []);
@@ -142,26 +174,22 @@ export default function App() {
     <div className="relative h-screen w-screen overflow-hidden bg-[#eef1f5] font-sans text-slate-900">
       {/* Full-bleed 3D CAD & Simulation Viewport */}
       <RobotViewport
-        ref={viewportRef}
-        pose={pose}
-        explodePercent={explodePercent}
-        showDimensions={showDimensions}
-        showGrid={showGrid}
-        micaWireframe={micaWireframe}
-        autoRotate={autoRotate}
-        selectedPartId={selectedPartId}
-        highlightedPartIds={highlightedPartIds}
-        resetSignal={resetSignal}
-        simMode={simMode}
-        simPlaying={simPlaying}
-        simSpeed={simSpeed}
-        simResetSignal={simResetSignal}
-        onSelectPart={(id) => {
-          setSelectedPartId(id);
-          if (id) setEngineerOpen(false);
+        explodeFactor={explodePercent / 100}
+        selectedPartCode={selectedPartId}
+        onSelectPart={(code) => {
+          setSelectedPartId(code);
+          if (code) setEngineerOpen(false);
         }}
-        onSimTelemetry={setSimTelemetry}
-        onRecordingChange={setIsRecording}
+        visibleGroups={ALL_GROUPS_VISIBLE}
+        isSimulating180s={isSimulating180s}
+        simElapsedSec={simElapsedSec}
+        onSimStatusChange={setSimStatus}
+        armPose={armPose}
+        showR01Box={showR01Box}
+        showArenaTargets
+        wireframeMode={wireframeMode}
+        cameraPresetTrigger={cameraTrigger}
+        onSceneReady={handleSceneReady}
       />
 
       {/* Clean 3-Zone Top Navigation Bar */}
@@ -182,7 +210,7 @@ export default function App() {
             type="button"
             onClick={handleToggleSimMode}
             className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-              simMode
+              isSimulating180s
                 ? 'border-emerald-700 bg-emerald-700 text-white'
                 : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
             }`}
@@ -193,8 +221,8 @@ export default function App() {
           <button
             type="button"
             onClick={() => {
-              setSimMode(false);
-              setSimPlaying(false);
+              setIsSimulating180s(false);
+              setSimRunning(false);
               setGuideOpen((prev) => !prev);
             }}
             className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
@@ -216,7 +244,7 @@ export default function App() {
           </button>
           <button
             type="button"
-            onClick={() => setResetSignal((c) => c + 1)}
+            onClick={() => setCameraTrigger((t) => ({ preset: 'iso', seq: t.seq + 1 }))}
             title="Đặt lại góc nhìn chuẩn"
             className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
           >
@@ -299,27 +327,19 @@ export default function App() {
         onSelectPose={handleSelectPose}
         explodePercent={explodePercent}
         onExplodeChange={handleExplodeChange}
-        showDimensions={showDimensions}
-        onToggleDimensions={() => setShowDimensions((p) => !p)}
-        showGrid={showGrid}
-        onToggleGrid={() => setShowGrid((p) => !p)}
-        micaWireframe={micaWireframe}
-        onToggleMicaWireframe={() => setMicaWireframe((p) => !p)}
-        autoRotate={autoRotate}
-        onToggleAutoRotate={() => setAutoRotate((p) => !p)}
-        simMode={simMode}
-        simPlaying={simPlaying}
-        simSpeed={simSpeed}
-        simTelemetry={simTelemetry}
-        onToggleSimPlaying={() => setSimPlaying((p) => !p)}
-        onChangeSimSpeed={setSimSpeed}
+        showR01Box={showR01Box}
+        onToggleR01Box={() => setShowR01Box((p) => !p)}
+        wireframeMode={wireframeMode}
+        onToggleWireframeMode={() => setWireframeMode((p) => !p)}
+        isSimulating180s={isSimulating180s}
+        simRunning={simRunning}
+        simPlaybackRate={simPlaybackRate}
+        simStatus={simStatus}
+        onToggleSimRunning={() => setSimRunning((p) => !p)}
+        onChangeSimPlaybackRate={setSimPlaybackRate}
         onResetSim={() => {
-          setSimResetSignal((c) => c + 1);
-          setSimPlaying(true);
-        }}
-        isRecording={isRecording}
-        onToggleRecording={() => {
-          viewportRef.current?.toggleRecording();
+          setSimElapsedSec(0);
+          setSimRunning(true);
         }}
       />
 
@@ -330,7 +350,7 @@ export default function App() {
         auditReport={auditReport}
         onExportSTL={handleExportSTL}
         onFocusPart={(partId) => {
-          setSimMode(false);
+          setIsSimulating180s(false);
           setSelectedPartId(partId);
         }}
       />
