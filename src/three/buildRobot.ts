@@ -361,15 +361,15 @@ function buildExtrudedPlateGeometry(
     shape.lineTo(0, 110);
     shape.closePath();
   } else if (plateSpec.partCode === 'A01') {
-    // Tấm đáy A01 280×240 mm có hốc đón bóng ở cạnh trước x=[0..38], y=[85..155]
+    // Tấm đáy A01 280×240 mm có hốc đón bóng ở cạnh trước x=[0..56], y=[60..180] (56×120 mm — Lệnh 04 P1-08)
     shape.moveTo(0, 0);
     shape.lineTo(w, 0);
     shape.lineTo(w, h);
     shape.lineTo(0, h);
-    shape.lineTo(0, 155);
-    shape.lineTo(38, 155);
-    shape.lineTo(38, 85);
-    shape.lineTo(0, 85);
+    shape.lineTo(0, 180);
+    shape.lineTo(56, 180);
+    shape.lineTo(56, 60);
+    shape.lineTo(0, 60);
     shape.closePath();
   } else {
     shape.moveTo(0, 0);
@@ -629,7 +629,7 @@ export function buildRobotScene(): RobotBuildResult {
 
   // ==========================================================================
   // 1. A01 — TẤM ĐÁY KHUNG CHÍNH (280 × 240 × 5 mm tại Y = 25..30 mm)
-  // Đùn trực tiếp từ LASER_PLATE_DRAWINGS['A01'] (14 lỗ Ø3.2 + hốc 38×70 mm) — P0-04
+  // Đùn trực tiếp từ LASER_PLATE_DRAWINGS['A01'] (14 lỗ Ø3.2 + hốc 56×120 mm — Lệnh 04 P1-08) — P0-04
   // ==========================================================================
   const gA01 = getOrCreatePartGroup('A01');
   const a01Geo = buildExtrudedPlateGeometry(getPlateSpec('A01'));
@@ -701,7 +701,8 @@ export function buildRobotScene(): RobotBuildResult {
     const verticalWall = markAsPetgMesh(
       new THREE.Mesh(new THREE.BoxGeometry(4, 28, 42), mats.petgMount)
     );
-    verticalWall.position.set(isLeft ? -98 : 98, 11, wz);
+    // Nâng vách đứng lên 3 mm (Lệnh 04 §4): Y ∈ [0..28] thay vì [-3..25] — đáy chạm sàn Y=0, không chìm dưới sàn
+    verticalWall.position.set(isLeft ? -98 : 98, 14, wz);
     bracketGroup.add(verticalWall);
     gA04.add(bracketGroup);
 
@@ -755,6 +756,22 @@ export function buildRobotScene(): RobotBuildResult {
     intakePivot.add(band);
   });
 
+  // 2 ĐẦU TRỤC Ø4 + 2 VÍT M3×10 nối con lăn B01 vào má phễu B02 (Lệnh 04 P1-08)
+  // Đầu trục Ø4×10 dọc X tại (±64,5, 0, 0) local (world Y=45, Z=-115): từ đầu con lăn (X=±60)
+  // xuyên lỗ Ø4,2 trên má B02 (X=63,5..68,5), nhô 1 mm ra ngoài. Vít M3×10 đồng trục bắt từ ngoài má.
+  const b01StubGeo = new THREE.CylinderGeometry(2, 2, 10, 12);
+  b01StubGeo.rotateZ(Math.PI / 2); // trục dọc X
+  const b01ScrewGeo = new THREE.CylinderGeometry(1.5, 1.5, 10, 12);
+  b01ScrewGeo.rotateZ(Math.PI / 2);
+  [-1, 1].forEach((side) => {
+    const stub = new THREE.Mesh(b01StubGeo, mats.steel);
+    stub.position.set(side * 64.5, 0, 0);
+    intakePivot.add(stub);
+    const screw = new THREE.Mesh(b01ScrewGeo, mats.steel);
+    screw.position.set(side * 69, 0, 0);
+    intakePivot.add(screw);
+  });
+
   gB01.add(intakePivot);
 
   // ==========================================================================
@@ -792,6 +809,19 @@ export function buildRobotScene(): RobotBuildResult {
   rGeo.rotateZ(Math.PI / 2);
   const upperRollerMesh = markAsPetgMesh(new THREE.Mesh(rGeo, mats.petgGreen));
   upperRollerPivot.add(upperRollerMesh);
+  // Trục thép Ø8 xuyên con lăn tới 2 thanh C04 (Lệnh 04 P1-01): X ∈ [-37,5..37,5] chạm 2 thanh C04
+  const c02ShaftGeo = new THREE.CylinderGeometry(4, 4, 75, 16);
+  c02ShaftGeo.rotateZ(Math.PI / 2);
+  const c02Shaft = new THREE.Mesh(c02ShaftGeo, mats.steel);
+  upperRollerPivot.add(c02Shaft);
+  // 2 đầu trục Ø4 lọt lỗ Ø4,2 trên C04 (X ∈ [35..43], xuyên thanh C04 X=35..40)
+  const c02StubGeo = new THREE.CylinderGeometry(2, 2, 8, 12);
+  c02StubGeo.rotateZ(Math.PI / 2);
+  [-39, 39].forEach((sx) => {
+    const stub = new THREE.Mesh(c02StubGeo, mats.steel);
+    stub.position.x = sx;
+    upperRollerPivot.add(stub);
+  });
   gC02.add(upperRollerPivot);
   conveyorRollers.push(upperRollerPivot);
 
@@ -802,6 +832,14 @@ export function buildRobotScene(): RobotBuildResult {
     new THREE.Mesh(rGeo.clone(), mats.petgGreen)
   );
   lowerRollerPivot.add(lowerRollerMesh);
+  // Trục thép Ø8 xuyên con lăn tới 2 thanh C04 (Lệnh 04 P1-02)
+  const c03Shaft = new THREE.Mesh(c02ShaftGeo, mats.steel);
+  lowerRollerPivot.add(c03Shaft);
+  [-39, 39].forEach((sx) => {
+    const stub = new THREE.Mesh(c02StubGeo, mats.steel);
+    stub.position.x = sx;
+    lowerRollerPivot.add(stub);
+  });
   gC03.add(lowerRollerPivot);
   conveyorRollers.push(lowerRollerPivot);
 
@@ -838,6 +876,21 @@ export function buildRobotScene(): RobotBuildResult {
     cleatsGroup.add(cleatBot);
   });
   beltSlopeGroup.add(cleatsGroup);
+
+  // 2 CUNG BÁN NGUYỆT khép kín vòng đai ôm 2 đầu trục C02/C03 (Lệnh 04 P1-03)
+  // Vỏ trụ hở R=12,5 mm (trùng mặt trong nhánh đai y=±12,5), rộng 60 mm, trục dọc X.
+  // Cung +Z (theta -90°..+90°) tại z=+85 nối nhánh trên xuống nhánh dưới; cung -Z (theta 90°..270°) tại z=-85.
+  const beltArcGeoPos = new THREE.CylinderGeometry(12.5, 12.5, 60, 24, 1, true, -Math.PI / 2, Math.PI);
+  beltArcGeoPos.rotateZ(Math.PI / 2); // trục trụ dọc X; mặt cong nối y=+12,5 sang y=-12,5 qua phía +Z
+  const beltArcPos = new THREE.Mesh(beltArcGeoPos, mats.beltGreen);
+  beltArcPos.position.set(0, 0, 85);
+  beltSlopeGroup.add(beltArcPos);
+  const beltArcGeoNeg = new THREE.CylinderGeometry(12.5, 12.5, 60, 24, 1, true, Math.PI / 2, Math.PI);
+  beltArcGeoNeg.rotateZ(Math.PI / 2); // mặt cong nối y=+12,5 sang y=-12,5 qua phía -Z
+  const beltArcNeg = new THREE.Mesh(beltArcGeoNeg, mats.beltGreen);
+  beltArcNeg.position.set(0, 0, -85);
+  beltSlopeGroup.add(beltArcNeg);
+
   gC01.add(beltSlopeGroup);
 
   // ==========================================================================
@@ -862,6 +915,30 @@ export function buildRobotScene(): RobotBuildResult {
 
   gC04.add(railGroup);
 
+  // 4 ỐNG ĐỆM + 4 VÍT M3×16 nối 2 thanh dẫn C04 tới sườn A02 (Lệnh 04 P0-05)
+  // Vị trí 2 lỗ M3_Gá_Sườn trên mỗi thanh (bản vẽ C04: (55,16) và (145,16)) quy ra tọa độ thế giới:
+  // (Y=74,90, Z=-2,76) và (Y=126,52, Z=-76,49) — tâm ray X=±37,5, mặt trong sườn A02 X=±115.
+  // Ống đệm Ø8 dài 77,5 mm dọc X, tâm X=±76,25 (X ∈ [37,5..115]: chìm 2,5 mm vào ray, chạm sườn khe 0).
+  const spacerTubeGeo = new THREE.CylinderGeometry(4, 4, 77.5, 16);
+  spacerTubeGeo.rotateZ(Math.PI / 2); // trục ống dọc X
+  const c04ScrewGeo = new THREE.CylinderGeometry(1.5, 1.5, 16, 12);
+  c04ScrewGeo.rotateZ(Math.PI / 2); // vít M3×16 dọc X, tâm X=±115 (xuyên sườn 115..120 + đầu ống)
+  (
+    [
+      [74.9, -2.76],
+      [126.52, -76.49],
+    ] as const
+  ).forEach(([ty, tz]) => {
+    [-1, 1].forEach((side) => {
+      const tube = new THREE.Mesh(spacerTubeGeo, mats.steel);
+      tube.position.set(side * 76.25, ty, tz);
+      gC04.add(tube);
+      const screw = new THREE.Mesh(c04ScrewGeo, mats.steel);
+      screw.position.set(side * 115, ty, tz);
+      gC04.add(screw);
+    });
+  });
+
   // ==========================================================================
   // 10. C05 — TẤM CHẮN LƯNG ĐỠ ĐAI BĂNG TẢI (175 × 64 × 3 mm — Đùn từ DXF C05)
   // ==========================================================================
@@ -877,6 +954,24 @@ export function buildRobotScene(): RobotBuildResult {
   const backplateMesh = new THREE.Mesh(c05Geo, mats.formexBrace);
   backplateMesh.position.set(0, 6.0, 0);
   backplateGroup.add(backplateMesh);
+
+  // 4 VÍT M3×10 nối mép tấm chắn C05 (X=±35 sau khi mở rộng lên 70 mm) vào thanh C04 (Lệnh 04 P1-04)
+  // Vít dọc X tại local (±35, 6, ±40) của backplateGroup: xuyên mép tấm (X=35) vào thanh C04 (X=35..40).
+  const c05ScrewGeo = new THREE.CylinderGeometry(1.5, 1.5, 10, 12);
+  c05ScrewGeo.rotateZ(Math.PI / 2); // trục vít dọc X
+  (
+    [
+      [35, 6, 40],
+      [35, 6, -40],
+      [-35, 6, 40],
+      [-35, 6, -40],
+    ] as const
+  ).forEach(([px, py, pz]) => {
+    const screw = new THREE.Mesh(c05ScrewGeo, mats.steel);
+    screw.position.set(px, py, pz);
+    backplateGroup.add(screw);
+  });
+
   gC05.add(backplateGroup);
 
   // ==========================================================================
@@ -915,6 +1010,53 @@ export function buildRobotScene(): RobotBuildResult {
 
   gD01.add(trayGroup);
 
+  // 2 GIÁ CHỮ L Formex 5 mm đỡ máng D01 từ sườn A02 (Lệnh 04 P0-02)
+  // Cánh đứng bắt vào mặt trong sườn A02 (X=±115) qua đúng 2 lỗ M3_Đỡ_Máng (Y=143/Z=45, Y=155/Z=115);
+  // cánh ngang vươn 63,5 mm vào trong (X=51,5..115), mặt trên Y=124 chạm đáy máng tại đầu trước thấp nhất
+  // (đáy máng nghiêng -6°: Y≈123,8 tại Z≈37,6 -> chồng 0,2 mm = tiếp xúc khe 0).
+  [-1, 1].forEach((side) => {
+    const sx = side; // -1: trái, +1: phải
+    // Cánh đứng: 5×37×110 mm, X ∈ [110..115] (chạm sườn A02), Y ∈ [119..156], Z ∈ [35..145]
+    const upright = new THREE.Mesh(
+      new THREE.BoxGeometry(5, 37, 110),
+      mats.formex
+    );
+    upright.position.set(sx * 112.5, 137.5, 90);
+    gD01.add(upright);
+    // Cánh ngang: 63,5×5×110 mm, X ∈ [51,5..115], Y ∈ [119..124] (mặt trên Y=124 đỡ đáy máng)
+    const crossArm = new THREE.Mesh(
+      new THREE.BoxGeometry(63.5, 5, 110),
+      mats.formex
+    );
+    crossArm.position.set(sx * 83.25, 121.5, 90);
+    gD01.add(crossArm);
+    // 2 vít M3×10 xuyên sườn A02 vào cánh đứng (trục dọc X)
+    const trayScrewGeo = new THREE.CylinderGeometry(1.5, 1.5, 10, 12);
+    trayScrewGeo.rotateZ(Math.PI / 2);
+    (
+      [
+        [sx * 112.5, 143, 45],
+        [sx * 112.5, 155, 115],
+      ] as const
+    ).forEach(([px, py, pz]) => {
+      const screw = new THREE.Mesh(trayScrewGeo, mats.steel);
+      screw.position.set(px, py, pz);
+      gD01.add(screw);
+    });
+    // 2 vít M3×10 đứng xuyên cánh ngang vào đáy máng (trục dọc Y, tại vùng máng thấp)
+    const trayUpScrewGeo = new THREE.CylinderGeometry(1.5, 1.5, 10, 12);
+    (
+      [
+        [sx * 80, 124, 55],
+        [sx * 80, 124, 75],
+      ] as const
+    ).forEach(([px, py, pz]) => {
+      const screw = new THREE.Mesh(trayUpScrewGeo, mats.steel);
+      screw.position.set(px, py, pz);
+      gD01.add(screw);
+    });
+  });
+
   // ==========================================================================
   // 12. D02 — CỬA CHẶN & NHẢ TỪNG BÓNG (SERVO S4 — CHỌN TẠM SG90)
   // Đặt ở cuối máng D01 (Z = +128 mm, Y = 176 mm) phía trên vách máng để 0 va chạm với D01
@@ -925,6 +1067,27 @@ export function buildRobotScene(): RobotBuildResult {
   );
   escapementMount.position.set(-24.5, 178, 128);
   gD02.add(escapementMount);
+
+  // Cầu ngang Formex 5 mm đỡ đế servo S4 (Lệnh 04 P0-03): bắc từ vách trái máng (X=-51,5) sang
+  // vách giữa (X=-2,5) tại Z=128, mặt trên Y=171 chạm đáy đế servo (khe 0).
+  const d02Bridge = new THREE.Mesh(
+    new THREE.BoxGeometry(49, 5, 10),
+    mats.formex
+  );
+  d02Bridge.position.set(-27, 168.5, 128);
+  gD02.add(d02Bridge);
+  // 2 vít M3×8 đứng xuyên cầu ngang vào đế servo
+  const d02ScrewGeo = new THREE.CylinderGeometry(1.5, 1.5, 8, 12);
+  (
+    [
+      [-35, 171, 128],
+      [-14, 171, 128],
+    ] as const
+  ).forEach(([px, py, pz]) => {
+    const screw = new THREE.Mesh(d02ScrewGeo, mats.steel);
+    screw.position.set(px, py, pz);
+    gD02.add(screw);
+  });
 
   const s4Servo = new THREE.Mesh(
     new THREE.BoxGeometry(23, 24, 12),
@@ -952,6 +1115,27 @@ export function buildRobotScene(): RobotBuildResult {
   );
   s5Servo.position.set(0, 192, 46);
   gD03.add(s5Servo);
+
+  // Trụ đứng Formex 5 mm đỡ servo S5 (Lệnh 04 P0-04): nối tiếp vách giữa máng (đỉnh Y≈165,5 tại Z=46)
+  // lên đáy servo (Y=180). Trụ X ∈ [-2,5..2,5] trùng vách giữa, Y ∈ [165..180], Z ∈ [40..52].
+  const d03Post = new THREE.Mesh(
+    new THREE.BoxGeometry(5, 15, 12),
+    mats.formex
+  );
+  d03Post.position.set(0, 172.5, 46);
+  gD03.add(d03Post);
+  // 2 vít M3×8 đứng xuyên trụ vào đáy servo
+  const d03ScrewGeo = new THREE.CylinderGeometry(1.5, 1.5, 8, 12);
+  (
+    [
+      [0, 180, 43],
+      [0, 180, 49],
+    ] as const
+  ).forEach(([px, py, pz]) => {
+    const screw = new THREE.Mesh(d03ScrewGeo, mats.steel);
+    screw.position.set(px, py, pz);
+    gD03.add(screw);
+  });
 
   const flipperGate = new THREE.Group();
   flipperGate.position.set(0, 172, 46);
@@ -986,12 +1170,30 @@ export function buildRobotScene(): RobotBuildResult {
   rightTower.position.set(34, SHOULDER_Y, SHOULDER_Z);
   gE04.add(rightTower);
 
-  // Cầu nối ngang PETG dưới đế trụ vai
+  // Cầu nối ngang PETG dưới đế trụ vai — DÀI 240 mm gác lên đỉnh 2 sườn A02 (Lệnh 04 P0-01)
+  // Y ∈ [257..265]: mặt trên cầu nối trùng mặt đỉnh A02 (Y=265) = đáy tháp vai; hai đầu chìm 8 mm
+  // vào đỉnh sườn (X=±115..120) -> khe 0. Đáy tháp Y=265 chạm mặt trên cầu nối (khe 0).
   const towerBridge = markAsPetgMesh(
-    new THREE.Mesh(new THREE.BoxGeometry(78, 8, 44), mats.petgPink)
+    new THREE.Mesh(new THREE.BoxGeometry(240, 8, 44), mats.petgPink)
   );
-  towerBridge.position.set(0, 269, SHOULDER_Z);
+  towerBridge.position.set(0, 261, SHOULDER_Z);
   gE04.add(towerBridge);
+
+  // 4 vít M3×10 bắt cầu nối xuống đỉnh sườn A02 qua đúng 2 lỗ M3_Gá_Vai mỗi bên (Y=261, Z=-94/-70)
+  const shoulderScrewGeo = new THREE.CylinderGeometry(1.5, 1.5, 10, 12);
+  shoulderScrewGeo.rotateZ(Math.PI / 2); // trục vít dọc X, xuyên tấm sườn (X=115..120) + đầu cầu nối
+  (
+    [
+      [-117.5, 261, -94],
+      [-117.5, 261, -70],
+      [117.5, 261, -94],
+      [117.5, 261, -70],
+    ] as const
+  ).forEach(([sx, sy, sz]) => {
+    const screw = new THREE.Mesh(shoulderScrewGeo, mats.steel);
+    screw.position.set(sx, sy, sz);
+    gE04.add(screw);
+  });
 
   // Thân Servo MG996R S1 tại vai
   const s1Servo = new THREE.Mesh(
@@ -1162,6 +1364,28 @@ export function buildRobotScene(): RobotBuildResult {
   holderBase.position.set(FLAG_HOLDER_X + 10, 262.5, FLAG_HOLDER_Z);
   gF02.add(holderBase);
 
+  // CÁNH TAY NGANG Formex 5 mm nối ống cờ tới đỉnh sườn trái A02 (Lệnh 04 P1-05, chọn phương án cánh tay
+  // thay vì dời đế — giữ nguyên đế + ống tại X=-85). Cánh tay X ∈ [-117,5..-82,5] (đầu trái chìm 2,5 mm
+  // vào sườn A02 X=-120..-115; đầu phải chồng lên đế tại X=-90..-82,5), Y ∈ [260..265] = mặt trên Y=265
+  // ngang đỉnh sườn A02. 2 vít M3×8 đứng xuyên cánh tay vào đỉnh sườn.
+  const holderArm = new THREE.Mesh(
+    new THREE.BoxGeometry(35, 5, 24),
+    mats.formexBrace
+  );
+  holderArm.position.set(-100, 262.5, FLAG_HOLDER_Z);
+  gF02.add(holderArm);
+  const f02ScrewGeo = new THREE.CylinderGeometry(1.5, 1.5, 8, 12);
+  (
+    [
+      [-117.5, 261, 5],
+      [-117.5, 261, 15],
+    ] as const
+  ).forEach(([px, py, pz]) => {
+    const screw = new THREE.Mesh(f02ScrewGeo, mats.steel);
+    screw.position.set(px, py, pz);
+    gF02.add(screw);
+  });
+
   const gF01 = getOrCreatePartGroup('F01');
   const flagDefaultPos = new THREE.Vector3(FLAG_HOLDER_X, 336, FLAG_HOLDER_Z);
   gF01.position.copy(flagDefaultPos);
@@ -1171,10 +1395,11 @@ export function buildRobotScene(): RobotBuildResult {
   const poleMesh = new THREE.Mesh(poleGeo, mats.flagPole);
   gF01.add(poleMesh);
 
-  // Vòng chặn chân Ø22 × 8 mm ở đáy cán (y_local = -66 -> [-70..-62])
+  // Vòng chặn chân Ø22 × 8 mm đặt trên miệng ống giữ cờ (Lệnh 04 P1-05): y_local = -27 -> world Y ∈ [305..313],
+  // đáy vòng (Y=305) chạm miệng ống F02 (Y=305) — trước đây ở y_local=-66 (Y=270), vòng xuyên thành ống.
   const stopRingGeo = new THREE.CylinderGeometry(11, 11, 8, 20);
   const stopRing = new THREE.Mesh(stopRingGeo, mats.petgPink);
-  stopRing.position.y = -66;
+  stopRing.position.y = -27;
   gF01.add(stopRing);
 
   // Lá cờ tam giác đỏ trên đỉnh cán (y_local ∈ [+25..+68], hướng về phía sau +Z để không vượt mặt trước cán cờ)
@@ -1207,8 +1432,29 @@ export function buildRobotScene(): RobotBuildResult {
     new THREE.BoxGeometry(82, 14, 58),
     mats.pcbPurple
   );
-  kcBotPcb.position.set(-16, 51, 72);
+  // Hạ bo mạch 3,5 mm xuống sát khay (Lệnh 04 P1-06): đáy bo mạch Y=40,5 = mặt trên khay (khe 0)
+  kcBotPcb.position.set(-16, 47.5, 72);
   gG01.add(kcBotPcb);
+
+  // 4 TRỤ ĐỒNG Ø6 cao 5,5 mm đỡ khay G01 khỏi mặt A01 (Lệnh 04 P1-06): đáy khay Y=35,5 cách mặt
+  // A01 (Y=30) đúng 5,5 mm — trụ Y ∈ [30..35,5] tại 4 góc khay + 4 vít M3×8 xuyên khay vào trụ.
+  const g01StandoffGeo = new THREE.CylinderGeometry(3, 3, 5.5, 16);
+  const g01ScrewGeo = new THREE.CylinderGeometry(1.5, 1.5, 8, 12);
+  (
+    [
+      [-57, 30],
+      [-57, 114],
+      [57, 30],
+      [57, 114],
+    ] as const
+  ).forEach(([px, pz]) => {
+    const standoff = new THREE.Mesh(g01StandoffGeo, mats.brass);
+    standoff.position.set(px, 32.75, pz);
+    gG01.add(standoff);
+    const screw = new THREE.Mesh(g01ScrewGeo, mats.steel);
+    screw.position.set(px, 36, pz);
+    gG01.add(screw);
+  });
 
   const batteryBox = new THREE.Mesh(
     new THREE.BoxGeometry(38, 22, 68),
@@ -1234,6 +1480,22 @@ export function buildRobotScene(): RobotBuildResult {
   );
   tcsPcb.position.set(38, 162, 16);
   gG02.add(tcsPcb);
+
+  // TRỤ ĐỨNG Formex đỡ giá cảm biến G02 từ thanh C04 (Lệnh 04 P1-07, chọn phương án giữ vị trí model
+  // + trụ đứng thay vì dời về spec — vị trí spec (0,162,32) va chạm đai/con lăn C02).
+  // Trụ X ∈ [34..42], Y ∈ [140..163], Z ∈ [12..20]: chân chìm 2,6..6,8 mm vào mép trên thanh C04
+  // (mép trên nghiêng 35°: Y≈142,6 tại Z=12 tới ≈146,8 tại Z=20), đỉnh Y=163 chạm đáy giá (khe 0).
+  const g02Post = new THREE.Mesh(
+    new THREE.BoxGeometry(8, 23, 8),
+    mats.formex
+  );
+  g02Post.position.set(38, 151.5, 16);
+  gG02.add(g02Post);
+  // 1 vít M3×8 đứng xuyên đáy giá vào đầu trụ
+  const g02ScrewGeo = new THREE.CylinderGeometry(1.5, 1.5, 8, 12);
+  const g02Screw = new THREE.Mesh(g02ScrewGeo, mats.steel);
+  g02Screw.position.set(38, 163, 16);
+  gG02.add(g02Screw);
 
   // ==========================================================================
   // 21. H01 — BỘ 12 KE GÓC CHỮ L IN 3D PETG (20 × 20 × 15 MM)
@@ -1333,8 +1595,13 @@ export function buildRobotScene(): RobotBuildResult {
     arenaGroup.add(backLip);
 
     // Bóng ghi điểm thực tế đặt sẵn trên máng chờ D01 (Làn 1 x=-24.5 hoặc Làn 2 x=+24.5)
+    // Hạ bóng xuống chạm mặt máng nghiêng -6° (Lệnh 04 §4): mặt máng Y ≈ 124,85 + 0,105×Z
+    // (tâm máng Y=132, nghiêng -6°) nên tâm bóng (r=20) Y = 144,85 + 0,105×Z: Z=72 -> 152,4;
+    // Z=96 -> 154,9; Z=120 -> 157,5 — đáy bóng chạm mặt máng (khe 0), không còn lơ lửng ~8 mm.
     const laneX = idx % 2 === 0 ? -24.5 : 24.5;
-    const trayPos = new THREE.Vector3(laneX, 158, 72 + idx * 24);
+    const ballZ = 72 + idx * 24;
+    const ballY = 144.85 + 0.105 * ballZ;
+    const trayPos = new THREE.Vector3(laneX, ballY, ballZ);
     const troughTargetPos = new THREE.Vector3(0, t.yCenter, t.zPos);
     const sbMesh = new THREE.Mesh(
       ballGeo,
